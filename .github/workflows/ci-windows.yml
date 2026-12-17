@@ -29,12 +29,16 @@ jobs:
       # Build against the GRASS versions users get from OSGeo4W: the tags of
       # the released versions for the grass package and main for the nightly
       # grass-dev package. GRASS is compiled here with the same toolchain
-      # and OSGeo4W libraries as those packages.
+      # and OSGeo4W libraries as those packages. The MSYS2 environment is
+      # MINGW64 for GRASS up to 8.6 and UCRT64 for newer versions.
       matrix:
-        grass-ref:
-          - "8.6.0"
-          - "8.5.0"
-          - main
+        include:
+          - grass-ref: "8.6.0"
+            msystem: MINGW64
+          - grass-ref: "8.5.0"
+            msystem: MINGW64
+          - grass-ref: main
+            msystem: UCRT64
       fail-fast: false
     steps:
       - name: Set git to use LF
@@ -45,8 +49,10 @@ jobs:
       - name: Checkout core
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: OSGeo/grass
-          ref: ${{ matrix.grass-ref }}
+          # Temporary, to test UCRT64 before OSGeo/grass switches to it:
+          # the branch with the switch is used instead of main.
+          repository: ${{ matrix.grass-ref == 'main' && 'petrasovaa/grass' || 'OSGeo/grass' }}
+          ref: ${{ matrix.grass-ref == 'main' && 'osgeo4w-ucrt64' || matrix.grass-ref }}
           path: grass
           persist-credentials: false
 
@@ -63,7 +69,7 @@ jobs:
           path-type: inherit
           location: D:\
           update: true
-          msystem: MINGW64
+          msystem: ${{ matrix.msystem }}
           install: >-
             bison
             diffutils
@@ -145,7 +151,7 @@ jobs:
         # builds (except for the MSVC .lib files which need Visual Studio and
         # are not part of the standalone installer).
         run: |
-          export PATH=/c/OSGeo4W/bin:/usr/bin:/mingw64/bin
+          export PATH=/c/OSGeo4W/bin:/usr/bin:${MINGW_PREFIX}/bin
           export PYTHONHOME=/c/OSGeo4W/apps/Python312
           # Recreate etc/fontcap in the dist tree; build_osgeo4w.sh removes it
           # but make install requires it and cannot rebuild it itself.
@@ -165,8 +171,8 @@ jobs:
           cp mswindows/osgeo4w/config.h.vc ${prefix}/include/grass
           mv ${prefix}/etc/grass.py ${prefix}/etc/grass${ver}.py
           cp -uv $(find ${prefix} -iname "*.dll" -o -iname "*.exe" \
-              | PATH=${prefix}/lib:/c/OSGeo4W/bin:/mingw64/bin:/usr/bin xargs ldd \
-              | sed -ne 's#^.* => \(/mingw64/bin/.*\) (.*)$#\1#p' \
+              | PATH=${prefix}/lib:/c/OSGeo4W/bin:${MINGW_PREFIX}/bin:/usr/bin xargs ldd \
+              | sed -ne "s#^.* => \(${MINGW_PREFIX}/bin/.*\) (.*)\$#\1#p" \
               | sort -u) ${prefix}/bin
           cp scripts/windows_launch.bat scripts/windows_sh_launch.bat ${prefix}/scripts/
           # Linking an executable needs the manifest templates and the icon
@@ -195,7 +201,7 @@ jobs:
             exit 1
           fi
 
-          export PATH=/c/OSGeo4W/bin:/usr/bin:/mingw64/bin
+          export PATH=/c/OSGeo4W/bin:/usr/bin:${MINGW_PREFIX}/bin
           export PYTHONHOME=/c/OSGeo4W/apps/Python312
 
           grass-addons/.github/workflows/windows_addons_compile.sh $SRC_ADDONS $SRC_GRASS $DST_DIR 1
